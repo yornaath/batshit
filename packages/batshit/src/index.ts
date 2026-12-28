@@ -134,6 +134,7 @@ export const create = <T, Q, R = T>(
   devtools?.create({ seq: mem.seq });
 
   const nextBatch = () => {
+    clearTimeout(mem.timer);
     mem.batch = new Set();
     mem.currentRequest = deferred<T>();
     mem.timer = undefined;
