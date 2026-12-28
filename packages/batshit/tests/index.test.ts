@@ -1,6 +1,6 @@
 import { injectDevtools } from "@yornaath/batshit-devtools";
 import { setTimeout as setTimeoutP } from "timers/promises";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {performance} from "node:perf_hooks"
 import {
   create,
@@ -163,6 +163,52 @@ const tests = () => {
     expect(elapsed).toBeGreaterThanOrEqual(30)
     expect(fetchCounter).toBe(2);
   })
+
+  test("aborting a scheduled batch does not fetch an empty batch", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn(mock.usersByIds);
+      const batcher = create({
+        fetcher,
+        resolver: keyResolver("id"),
+        scheduler: windowScheduler(30),
+      });
+
+      const request = batcher.fetch(1);
+      batcher.abort();
+      await expect(request).rejects.toMatchObject({ name: "AbortError" });
+      vi.advanceTimersByTime(30);
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("an aborted batch cannot flush the next batch early", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn(mock.usersByIds);
+      const batcher = create({
+        fetcher,
+        resolver: keyResolver("id"),
+        scheduler: windowScheduler(30),
+      });
+
+      const first = batcher.fetch(1);
+      vi.advanceTimersByTime(10);
+      batcher.abort();
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+
+      const second = batcher.fetch(2);
+      vi.advanceTimersByTime(20);
+      expect(fetcher).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(10);
+      expect(await second).toEqual({ id: 2, name: "Alice" });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   test("aborting", async () => {
     const batcher = create({
